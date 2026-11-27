@@ -1180,12 +1180,24 @@ private const val PROTON_VERSION = "proton-11.0-90624-arm64ec"
 private const val WINE_ENTRY = "$PROTON_VERSION-1"
 private const val DXVK_VERSION = "2.4.1-wow-aarch64-test"
 
-private data class GpuProfile(val driver: String, val tuDebug: String, val screenSize: String, val label: String, val edition: String) {
+private data class GpuProfile(val driver: String, val tuDebug: String, val screenSize: String, val label: String, val edition: String, val useSystemDriver: Boolean = false) {
     companion object {
-        fun detect(context: Context) = if (isAdreno8xxDevice(context)) {
+                fun detect(context: Context) = if (isExynosDevice()) {
+            GpuProfile("System", "", "1280x720", "Exynos / Xclipse", "Samsung Exynos / Xclipse (experimental)", useSystemDriver = true)
+        } else if (isAdreno8xxDevice(context)) {
             GpuProfile(ADRENO_8XX_DRIVER, "noconform,sysmem", "1280x720", "Adreno 8xx", "Snapdragon 8 Elite / Adreno 8xx")
         } else {
             GpuProfile(DEFAULT_DRIVER, "noconform", "1600x900", "Adreno 7xx", "Snapdragon 8 Series / Adreno 7xx")
+        }
+
+        private fun isExynosDevice(): Boolean {
+            val hw = Build.HARDWARE.lowercase()
+            if (hw.contains("exynos") || hw.startsWith("s5e")) return true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val soc = Build.SOC_MODEL.lowercase()
+                if (soc.contains("exynos") || soc.startsWith("s5e")) return true
+            }
+            return false
         }
 
         private fun isAdreno8xxDevice(context: Context): Boolean {
@@ -1297,7 +1309,7 @@ private fun containerConfig(gameRoot: File, gpu: GpuProfile, screenSize: String,
         put("envVars", envVars)
         put("graphicsDriver", "Wrapper")
         put("graphicsDriverVersion", gpu.driver)
-        put("graphicsDriverConfig", "version=${gpu.driver},adrenotoolsTurnip=1,resourceType=buffer,bcnEmulation=auto,quality=high")
+        put("graphicsDriverConfig", "version=${gpu.driver},adrenotoolsTurnip=1,resourceType=buffer,bcnEmulation=auto,quality=high${if (gpu.useSystemDriver) ",vulkanVersion=1.3" else ""}")
         put("displayRenderer", "vulkan")
         put("dxwrapper", "dxvk-$DXVK_VERSION-1")
         put("dxwrapperConfig", "version=$DXVK_VERSION-1")
@@ -1449,7 +1461,7 @@ private fun freeInternalMiB(context: Context) = context.filesDir.usableSpace / (
 
 private fun installBundledComponents(context: Context, gpu: GpuProfile, onStatus: (String) -> Unit) {
     val driverAsset = if (gpu.driver == ADRENO_8XX_DRIVER) "turnip-V32-RP6sched.zip" else "turnip-wow-scheduler-test.zip"
-    val driverDir = File(context.filesDir, "contents/adrenotools/${gpu.driver}")
+    val driverDir = File(context.filesDir, "contents/adrenotools/${if (gpu.useSystemDriver) DEFAULT_DRIVER else gpu.driver}")
     installComponent(driverDir, R.string.mobile_launcher_graphics_install, onStatus, context) { staging ->
         FileUtils.extractZipFromAssets(context, "bundled_components/$driverAsset", staging) &&
             File(staging, "meta.json").length() > 0
